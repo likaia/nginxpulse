@@ -2,111 +2,77 @@ package timeutil
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
-// TimePeriod 根据时间范围字符串计算开始和结束时间
+// TimePeriod 返回本地时区的左闭右开区间，供 timestamp >= start AND timestamp < end 使用。
+// 自定义范围 YYYY-MM-DD..YYYY-MM-DD 的首尾两个自然日都计入统计。
 func TimePeriod(timeRange string) (time.Time, time.Time, error) {
-
-	now := time.Now()
-	endTime := setTime(now, 23, 59, 59) // 设置为当天最后一秒
-
+	today := setTime(time.Now(), 0, 0, 0)
+	if from, to, custom := strings.Cut(timeRange, ".."); custom {
+		start, validStart := parseDateString(from)
+		last, validEnd := parseDateString(to)
+		if !validStart || !validEnd || start.Year() < 1970 || last.Before(start) || last.After(today) {
+			return time.Time{}, time.Time{}, fmt.Errorf("timeRange 日期范围无效")
+		}
+		return start, last.AddDate(0, 0, 1), nil
+	}
 	if date, ok := parseDateString(timeRange); ok {
-		startTime := setTime(date, 0, 0, 0)
-		return startTime, setTime(date, 23, 59, 59), nil
+		return date, date.AddDate(0, 0, 1), nil
 	}
 
-	var startTime time.Time
+	tomorrow := today.AddDate(0, 0, 1)
 	switch timeRange {
-	case "today":
-		startTime = setTime(now, 0, 0, 0)
 	case "yesterday":
-		startTime = setTime(now.AddDate(0, 0, -1), 0, 0, 0)
-		endTime = setTime(now.AddDate(0, 0, -1), 23, 59, 59)
+		return today.AddDate(0, 0, -1), today, nil
 	case "week":
-		startTime, endTime = weekBounds(now)
+		monday := today.AddDate(0, 0, -(int(today.Weekday())+6)%7)
+		return monday, monday.AddDate(0, 0, 7), nil
 	case "last7days":
-		startTime = setTime(now.AddDate(0, 0, -6), 0, 0, 0)
+		return today.AddDate(0, 0, -6), tomorrow, nil
 	case "month":
-		startTime, endTime = monthBounds(now)
+		first := today.AddDate(0, 0, 1-today.Day())
+		return first, first.AddDate(0, 1, 0), nil
 	case "last30days":
-		startTime = setTime(now.AddDate(0, 0, -29), 0, 0, 0)
+		return today.AddDate(0, 0, -29), tomorrow, nil
 	default:
-		startTime = setTime(now, 0, 0, 0)
+		return today, tomorrow, nil
 	}
-
-	return startTime, endTime, nil
 }
 
-// TimePointsAndLabels 根据时间范围类型和视图类型直接返回时间点数组和标签数组
-func TimePointsAndLabels(
-	timeRangeType string, viewType string) ([]time.Time, []string) {
-	now := time.Now()
-
+// TimePointsAndLabels 使用与汇总查询一致的日期边界生成趋势图。
+func TimePointsAndLabels(timeRangeType, viewType string) ([]time.Time, []string) {
+	startDay, endDay, err := TimePeriod(timeRangeType)
+	if err != nil {
+		return nil, nil
+	}
+	singleDay := startDay.AddDate(0, 0, 1).Equal(endDay)
+	custom := strings.Contains(timeRangeType, "..")
+	includeWeekday := viewType == "daily" && (timeRangeType == "last7days" || timeRangeType == "week")
 	var timePoints []time.Time
 	var labels []string
-
-	if date, ok := parseDateString(timeRangeType); ok {
-		for hour := 0; hour <= 23; hour++ {
-			hourTime := setTime(date, hour, 0, 0)
-			timePoints = append(timePoints, hourTime)
-			hourLabel := fmt.Sprintf("%d:00", hour)
-			labels = append(labels, hourLabel)
-		}
-		return timePoints, labels
-	}
-
-	if timeRangeType == "today" {
-		for hour := 0; hour <= 23; hour++ {
-			hourTime := setTime(now, hour, 0, 0)
-			timePoints = append(timePoints, hourTime)
-			hourLabel := fmt.Sprintf("%d:00", hour)
-			labels = append(labels, hourLabel)
-		}
-		return timePoints, labels
-	} else if timeRangeType == "yesterday" {
-		for hour := 0; hour <= 23; hour++ {
-			hourTime := setTime(now.AddDate(0, 0, -1), hour, 0, 0)
-			timePoints = append(timePoints, hourTime)
-			hourLabel := fmt.Sprintf("%d:00", hour)
-			labels = append(labels, hourLabel)
-		}
-		return timePoints, labels
-	}
-
-	var startDay, endDay time.Time
-	switch timeRangeType {
-	case "week":
-		startDay, endDay = weekBounds(now)
-	case "last7days":
-		startDay = setTime(now.AddDate(0, 0, -6), 0, 0, 0)
-		endDay = setTime(now, 23, 0, 0)
-	case "month":
-		startDay, endDay = monthBounds(now)
-	case "last30days":
-		startDay = setTime(now.AddDate(0, 0, -29), 0, 0, 0)
-		endDay = setTime(now, 23, 0, 0)
-	}
-
-	includeWeekday := (viewType == "daily" && timeRangeType == "last7days") ||
-		(viewType == "daily" && timeRangeType == "week")
-	hourly := viewType == "hourly"
-
-	for day := startDay; !day.After(endDay); day = day.AddDate(0, 0, 1) {
+	for day := startDay; day.Before(endDay); day = day.AddDate(0, 0, 1) {
 		dayLabel := FormatDateWithWeekday(day, includeWeekday)
-
-		if hourly {
+		if custom {
+			dayLabel = day.Format(time.DateOnly)
+		}
+		if viewType == "hourly" || (singleDay && !custom) {
 			for hour := range 24 {
-				hourTime := setTime(day, hour, 0, 0)
-				timePoints = append(timePoints, hourTime)
-				labels = append(labels, dayLabel)
+				label := dayLabel
+				if singleDay {
+					label = fmt.Sprintf("%d:00", hour)
+				} else if custom {
+					label = fmt.Sprintf("%s %02d:00", dayLabel, hour)
+				}
+				timePoints = append(timePoints, setTime(day, hour, 0, 0))
+				labels = append(labels, label)
 			}
 		} else {
 			timePoints = append(timePoints, day)
 			labels = append(labels, dayLabel)
 		}
 	}
-
 	return timePoints, labels
 }
 
@@ -114,7 +80,7 @@ func parseDateString(value string) (time.Time, bool) {
 	if len(value) != 10 {
 		return time.Time{}, false
 	}
-	parsed, err := time.ParseInLocation("2006-01-02", value, time.Now().Location())
+	parsed, err := time.ParseInLocation(time.DateOnly, value, time.Local)
 	if err != nil {
 		return time.Time{}, false
 	}
@@ -132,36 +98,6 @@ func FormatDateWithWeekday(date time.Time, includeWeekday bool) string {
 	}
 
 	return monthDay
-}
-
-// weekBounds 返回包含指定日期的那一周的开始和结束时间
-func weekBounds(t time.Time) (time.Time, time.Time) {
-	// 获取包含 t 的那一周的周一
-	weekday := t.Weekday()
-	daysToMonday := 0
-
-	if weekday == 0 { // 周日
-		daysToMonday = 6
-	} else {
-		daysToMonday = int(weekday) - 1
-	}
-
-	monday := t.AddDate(0, 0, -daysToMonday)
-	weekStart := setTime(monday, 0, 0, 0)
-	sunday := monday.AddDate(0, 0, 6)
-	weekEnd := setTime(sunday, 23, 0, 0)
-
-	return weekStart, weekEnd
-}
-
-// monthBounds 返回指定日期所在月份的第一天和最后一天
-func monthBounds(t time.Time) (time.Time, time.Time) {
-	firstDay := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location())
-	nextMonth := firstDay.AddDate(0, 1, 0)
-	lastDay := nextMonth.AddDate(0, 0, -1)
-	lastDayEnd := setTime(lastDay, 23, 0, 0)
-
-	return firstDay, lastDayEnd
 }
 
 // setTime 设置指定时间的时、分、秒，保留原日期

@@ -10,6 +10,7 @@ import (
 
 	"github.com/likaia/nginxpulse/internal/config"
 	"github.com/likaia/nginxpulse/internal/store"
+	"github.com/likaia/nginxpulse/internal/timeutil"
 )
 
 // StatsResult 统计结果的基础接口
@@ -256,6 +257,12 @@ func (f *StatsFactory) BuildQueryFromRequest(
 				return query, err
 			}
 			query.ExtraParam[paramName] = value
+		}
+	}
+
+	if span := params["timeRange"]; strings.Contains(span, "..") {
+		if _, _, err := timeutil.TimePeriod(span); err != nil {
+			return query, err
 		}
 	}
 

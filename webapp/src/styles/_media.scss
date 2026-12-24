@@ -118,11 +118,12 @@
     flex-wrap: wrap;
   }
 
+  .metrics-date-pickers,
   .metrics-date-picker-wrap {
     width: 100%;
   }
 
   .metrics-date-picker {
-    width: min(240px, 100%);
+    width: min(264px, 100%);
   }
 }

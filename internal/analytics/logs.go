@@ -865,7 +865,7 @@ func resolveQueryRange(timeRange string, timeStart, timeEnd int64) (int64, int64
 			return 0, 0, fmt.Errorf("解析时间范围失败: %v", err)
 		}
 		rangeStart = startTime.Unix()
-		rangeEnd = endTime.Unix()
+		rangeEnd = endTime.Unix() - 1 // 解析进度按包含末秒的区间计算
 	}
 	if timeStart > 0 {
 		if rangeStart == 0 || timeStart > rangeStart {

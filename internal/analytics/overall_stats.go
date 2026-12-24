@@ -168,7 +168,7 @@ func (s *OverallStatsManager) Query(query StatsQuery) (StatsResult, error) {
 
 	currentSnapshot := snapshotFromOverall(result)
 	prevSnapshot, prevSameSnapshot, forecastSnapshot := s.buildCompareSnapshots(
-		query.WebsiteID, timeRange, startTime, endTime, currentSnapshot, urlFilter,
+		query.WebsiteID, startTime, endTime, prevStart, prevEnd, currentSnapshot, urlFilter,
 	)
 	result.Compare = OverallCompare{
 		Previous: prevSnapshot,
@@ -213,7 +213,7 @@ func (s *OverallStatsManager) statsByTimeRangeForWebsite(
 	}
 
 	startDay := dayBucket(startTime)
-	endDay := dayBucket(endTime)
+	endDay := dayBucket(endTime.Add(-time.Second))
 
 	aggQuery := sqlutil.ReplacePlaceholders(fmt.Sprintf(`
         SELECT 
@@ -272,7 +272,7 @@ func (s *OverallStatsManager) statusCodeHitsByTimeRangeForWebsite(
 		return result, nil
 	}
 	startDay := dayBucket(startTime)
-	endDay := dayBucket(endTime)
+	endDay := dayBucket(endTime.Add(-time.Second))
 
 	query := sqlutil.ReplacePlaceholders(fmt.Sprintf(`
         SELECT
@@ -344,7 +344,7 @@ func collectSessionMetricsFromAggregates(
 	}
 
 	startDay := dayBucket(startTime)
-	endDay := dayBucket(endTime)
+	endDay := dayBucket(endTime.Add(-time.Second))
 
 	sessionTable := fmt.Sprintf("%s_agg_session_daily", websiteID)
 	entryTable := fmt.Sprintf("%s_agg_entry_daily", websiteID)
@@ -644,7 +644,7 @@ func (s *OverallStatsManager) newReturningCounts(
 	}
 
 	startDay := dayBucket(startTime)
-	endDay := dayBucket(endTime)
+	endDay := dayBucket(endTime.Add(-time.Second))
 
 	query := sqlutil.ReplacePlaceholders(fmt.Sprintf(`
         WITH active_ips AS (
@@ -675,48 +675,16 @@ func (s *OverallStatsManager) newReturningCounts(
 }
 
 func previousTimeRange(timeRange string) (time.Time, time.Time) {
-	now := time.Now()
-	if len(timeRange) == 10 {
-		if date, err := time.ParseInLocation("2006-01-02", timeRange, now.Location()); err == nil {
-			prev := date.AddDate(0, 0, -1)
-			start := time.Date(prev.Year(), prev.Month(), prev.Day(), 0, 0, 0, 0, prev.Location())
-			end := time.Date(prev.Year(), prev.Month(), prev.Day(), 23, 59, 59, 0, prev.Location())
-			return start, end
-		}
+	start, end, err := timeutil.TimePeriod(timeRange)
+	if err != nil {
+		return time.Time{}, time.Time{}
 	}
-	switch timeRange {
-	case "today":
-		day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-		start := day.AddDate(0, 0, -1)
-		end := time.Date(start.Year(), start.Month(), start.Day(), 23, 59, 59, 0, start.Location())
-		return start, end
-	case "yesterday":
-		day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-		start := day.AddDate(0, 0, -2)
-		end := time.Date(start.Year(), start.Month(), start.Day(), 23, 59, 59, 0, start.Location())
-		return start, end
-	case "last7days":
-		end := time.Date(now.Year(), now.Month(), now.Day()-7, 23, 59, 59, 0, now.Location())
-		start := time.Date(now.Year(), now.Month(), now.Day()-13, 0, 0, 0, 0, now.Location())
-		return start, end
-	case "last30days":
-		end := time.Date(now.Year(), now.Month(), now.Day()-30, 23, 59, 59, 0, now.Location())
-		start := time.Date(now.Year(), now.Month(), now.Day()-59, 0, 0, 0, 0, now.Location())
-		return start, end
-	case "week":
-		start, end, _ := timeutil.TimePeriod("week")
-		return start.AddDate(0, 0, -7), end.AddDate(0, 0, -7)
-	case "month":
-		start, _, _ := timeutil.TimePeriod("month")
-		prevEnd := start.Add(-time.Second)
-		prevStart := time.Date(prevEnd.Year(), prevEnd.Month(), 1, 0, 0, 0, 0, prevEnd.Location())
-		return prevStart, prevEnd
-	default:
-		day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-		start := day.AddDate(0, 0, -1)
-		end := time.Date(start.Year(), start.Month(), start.Day(), 23, 59, 59, 0, start.Location())
-		return start, end
+	if timeRange == "month" {
+		return start.AddDate(0, -1, 0), start
 	}
+	// 按自然日回推，跨夏令时的区间也要保持相同天数。
+	days := int(math.Round(end.Sub(start).Hours() / 24))
+	return start.AddDate(0, 0, -days), start
 }
 
 func snapshotFromOverall(overall OverallStats) OverallSnapshot {
@@ -729,12 +697,10 @@ func snapshotFromOverall(overall OverallStats) OverallSnapshot {
 
 func (s *OverallStatsManager) buildCompareSnapshots(
 	websiteID string,
-	timeRange string,
-	startTime, endTime time.Time,
+	startTime, endTime, prevStart, prevEnd time.Time,
 	current OverallSnapshot,
 	urlFilter string,
 ) (OverallSnapshot, OverallSnapshot, OverallSnapshot) {
-	prevStart, prevEnd := previousTimeRange(timeRange)
 	if prevStart.IsZero() || prevEnd.IsZero() {
 		return OverallSnapshot{}, current, current
 	}
@@ -746,8 +712,8 @@ func (s *OverallStatsManager) buildCompareSnapshots(
 
 	now := time.Now()
 	currentEnd := now
-	if currentEnd.After(endTime) {
-		currentEnd = endTime
+	if !currentEnd.Before(endTime) {
+		return prevSnapshot, prevSnapshot, current
 	}
 	if currentEnd.Before(startTime) {
 		currentEnd = startTime
