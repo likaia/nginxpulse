@@ -1724,12 +1724,14 @@ body.dark-mode .card {
 
 .metrics-head {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     gap: 16px;
 }
 
-.metrics-range {
+.metrics-range,
+.metrics-date-pickers {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -1960,10 +1962,16 @@ body.dark-mode .metric-hint-popover {
 }
 
 .metrics-date-picker {
-    min-width: 152px;
+    width: 166px;
+    max-width: 100%;
+}
+
+.metrics-range-picker {
+    width: 250px;
 }
 
 .metrics-date-picker .p-inputtext {
+    min-width: 0;
     height: 32px;
     border-radius: var(--radius-pill);
     border: 1px solid var(--border);

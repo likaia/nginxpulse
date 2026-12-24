@@ -71,7 +71,7 @@
         <div class="metrics-head">
           <div>
             <div class="metrics-title">{{ t('overview.metricsTitle') }}</div>
-            <div class="metrics-sub">{{ t('overview.metricsSub') }}</div>
+            <div class="metrics-sub" aria-live="polite">{{ metricsSubtitle }}</div>
           </div>
           <div class="metrics-range">
             <span class="metrics-range-label">{{ t('common.date') }}</span>
@@ -86,23 +86,54 @@
                 {{ tab.label }}
               </button>
             </div>
-            <div class="metrics-date-picker-wrap" :class="{ active: isSpecificDateSelected }">
-              <DatePicker
-                v-model="specificDateValue"
-                class="metrics-date-picker"
-                dateFormat="yy-mm-dd"
-                updateModelType="string"
-                :manualInput="false"
-                :maxDate="maxSelectableDate"
-                showButtonBar
-                :showClear="true"
-                :showIcon="true"
-                :placeholder="t('overview.specificDate')"
-              />
+            <div class="metrics-date-pickers">
+              <div class="metrics-date-picker-wrap" :class="{ active: isSpecificDateSelected }">
+                <DatePicker
+                  v-model="specificDateValue"
+                  class="metrics-date-picker"
+                  dateFormat="yy-mm-dd"
+                  updateModelType="string"
+                  :manualInput="false"
+                  :maxDate="maxSelectableDate"
+                  showButtonBar
+                  :showClear="true"
+                  :showIcon="true"
+                  :placeholder="t('overview.specificDate')"
+                  :ariaLabel="t('overview.specificDate')"
+                />
+              </div>
+              <div class="metrics-date-picker-wrap" :class="{ active: customRange }">
+                <DatePicker
+                  v-model="customDateValue"
+                  class="metrics-date-picker metrics-range-picker"
+                  selectionMode="range"
+                  dateFormat="yy-mm-dd"
+                  :manualInput="false"
+                  :minDate="minSelectableDate"
+                  :maxDate="maxSelectableDate"
+                  hideOnRangeSelection
+                  showButtonBar
+                  showClear
+                  showIcon
+                  :placeholder="t('overview.customRange')"
+                  :ariaLabel="t('overview.customRange')"
+                  @hide="pendingRangeStart = null"
+                >
+                  <template #footer>
+                    <div class="metrics-sub" aria-live="polite">
+                      {{ pendingRangeStart ? t('overview.selectRangeEnd') : t('overview.selectRangeStart') }}
+                    </div>
+                  </template>
+                </DatePicker>
+              </div>
             </div>
           </div>
         </div>
-        <div class="metrics-grid">
+        <div v-if="overviewError" role="alert">
+          {{ t('common.requestFailed') }}
+          <button class="link-button" @click="refreshOverview()">{{ t('common.retry') }}</button>
+        </div>
+        <div class="metrics-grid" :aria-busy="overviewLoading">
           <div class="metric-tile status-tile">
             <div class="metric-header">
               <div class="metric-label">{{ t('overview.statusHits') }}</div>
@@ -121,83 +152,36 @@
             <div class="metric-sub"><span class="metric-sub-label">4xx</span><span class="metric-sub-value">{{ statusMetrics.s4xx }}</span></div>
             <div class="metric-sub"><span class="metric-sub-label">5xx</span><span class="metric-sub-value">{{ statusMetrics.s5xx }}</span></div>
           </div>
-          <div class="metric-tile" data-metric="pv">
+          <div v-for="metric in metricKeys" :key="metric" class="metric-tile" :data-metric="metric">
             <div class="metric-header">
-              <div class="metric-label">{{ t('overview.pv') }}</div>
-              <button class="link-button metric-detail" @click="openDetail('metric-pv')">{{ t('overview.detail') }}</button>
+              <div class="metric-label">{{ t(`overview.${metric}`) }}</div>
+              <button class="link-button metric-detail" @click="openDetail(`metric-${metric}`)">{{ t('overview.detail') }}</button>
             </div>
-            <div class="metric-value">{{ metricTiles.pv.current }}</div>
-            <div class="metric-sub"><span class="metric-sub-label">{{ metricLabels.prev }}</span><span class="metric-sub-value">{{ metricTiles.pv.prev }}</span></div>
+            <div class="metric-value">{{ metricTiles[metric].current }}</div>
             <div class="metric-sub">
-              <span class="metric-sub-label with-hint">
-                {{ metricLabels.forecast }}
-                <span class="metric-hint">
-                  <button
-                    type="button"
-                    class="metric-hint-btn"
-                    :aria-label="forecastHintAria"
-                  >
-                    <i class="ri-information-line" aria-hidden="true"></i>
-                  </button>
-                  <span class="metric-hint-popover" role="tooltip">{{ forecastHintText }}</span>
-                </span>
-              </span>
-              <span class="metric-sub-value trend" :class="metricTiles.pv.deltaClass">{{ metricTiles.pv.forecast }}</span>
-              <span class="metric-delta-inline" :class="metricTiles.pv.deltaClass">{{ metricTiles.pv.deltaText }}</span>
+              <span class="metric-sub-label">{{ metricLabels.prev }}</span>
+              <span class="metric-sub-value">{{ metricTiles[metric].prev }}</span>
             </div>
-            <div class="metric-sub"><span class="metric-sub-label">{{ metricLabels.sameTime }}</span><span class="metric-sub-value">{{ metricTiles.pv.sameTime }}</span></div>
-          </div>
-          <div class="metric-tile" data-metric="uv">
-            <div class="metric-header">
-              <div class="metric-label">{{ t('overview.uv') }}</div>
-              <button class="link-button metric-detail" @click="openDetail('metric-uv')">{{ t('overview.detail') }}</button>
-            </div>
-            <div class="metric-value">{{ metricTiles.uv.current }}</div>
-            <div class="metric-sub"><span class="metric-sub-label">{{ metricLabels.prev }}</span><span class="metric-sub-value">{{ metricTiles.uv.prev }}</span></div>
             <div class="metric-sub">
-              <span class="metric-sub-label with-hint">
-                {{ metricLabels.forecast }}
-                <span class="metric-hint">
-                  <button
-                    type="button"
-                    class="metric-hint-btn"
-                    :aria-label="forecastHintAria"
-                  >
-                    <i class="ri-information-line" aria-hidden="true"></i>
-                  </button>
-                  <span class="metric-hint-popover" role="tooltip">{{ forecastHintText }}</span>
+              <span v-if="completedRange" class="metric-sub-label">{{ t('common.change') }}</span>
+              <template v-else>
+                <span class="metric-sub-label with-hint">
+                  {{ metricLabels.forecast }}
+                  <span class="metric-hint">
+                    <button type="button" class="metric-hint-btn" :aria-label="forecastHintAria">
+                      <i class="ri-information-line" aria-hidden="true"></i>
+                    </button>
+                    <span class="metric-hint-popover" role="tooltip">{{ forecastHintText }}</span>
+                  </span>
                 </span>
-              </span>
-              <span class="metric-sub-value trend" :class="metricTiles.uv.deltaClass">{{ metricTiles.uv.forecast }}</span>
-              <span class="metric-delta-inline" :class="metricTiles.uv.deltaClass">{{ metricTiles.uv.deltaText }}</span>
+                <span class="metric-sub-value trend" :class="metricTiles[metric].deltaClass">{{ metricTiles[metric].forecast }}</span>
+              </template>
+              <span class="metric-delta-inline" :class="metricTiles[metric].deltaClass">{{ metricTiles[metric].deltaText }}</span>
             </div>
-            <div class="metric-sub"><span class="metric-sub-label">{{ metricLabels.sameTime }}</span><span class="metric-sub-value">{{ metricTiles.uv.sameTime }}</span></div>
-          </div>
-          <div class="metric-tile" data-metric="session">
-            <div class="metric-header">
-              <div class="metric-label">{{ t('overview.session') }}</div>
-              <button class="link-button metric-detail" @click="openDetail('metric-session')">{{ t('overview.detail') }}</button>
+            <div v-if="!completedRange" class="metric-sub">
+              <span class="metric-sub-label">{{ metricLabels.sameTime }}</span>
+              <span class="metric-sub-value">{{ metricTiles[metric].sameTime }}</span>
             </div>
-            <div class="metric-value">{{ metricTiles.session.current }}</div>
-            <div class="metric-sub"><span class="metric-sub-label">{{ metricLabels.prev }}</span><span class="metric-sub-value">{{ metricTiles.session.prev }}</span></div>
-            <div class="metric-sub">
-              <span class="metric-sub-label with-hint">
-                {{ metricLabels.forecast }}
-                <span class="metric-hint">
-                  <button
-                    type="button"
-                    class="metric-hint-btn"
-                    :aria-label="forecastHintAria"
-                  >
-                    <i class="ri-information-line" aria-hidden="true"></i>
-                  </button>
-                  <span class="metric-hint-popover" role="tooltip">{{ forecastHintText }}</span>
-                </span>
-              </span>
-              <span class="metric-sub-value trend" :class="metricTiles.session.deltaClass">{{ metricTiles.session.forecast }}</span>
-              <span class="metric-delta-inline" :class="metricTiles.session.deltaClass">{{ metricTiles.session.deltaText }}</span>
-            </div>
-            <div class="metric-sub"><span class="metric-sub-label">{{ metricLabels.sameTime }}</span><span class="metric-sub-value">{{ metricTiles.session.sameTime }}</span></div>
           </div>
         </div>
       </div>
@@ -984,9 +968,11 @@ const dateRange = ref('today');
 const chartView = ref<'hourly' | 'daily'>('hourly');
 const mapView = ref<'china' | 'world'>('china');
 const overviewLoading = ref(false);
+const overviewError = ref(false);
 const chartError = ref('');
 const autoRefreshEnabled = ref(getUserPreference('overviewAutoRefresh', 'false') === 'true');
 const autoRefreshAllowed = computed(() => dateRange.value === 'today');
+const minSelectableDate = new Date(1970, 0, 1);
 const maxSelectableDate = new Date();
 
 function toggleAutoRefresh() {
@@ -1063,6 +1049,62 @@ const specificDateValue = computed<string | null>({
 });
 const isSpecificDateSelected = computed(() => isSpecificDateValue(dateRange.value));
 
+// 只在选完两个日期后切换统计区间。中途关闭日历时恢复已应用的范围。
+const pendingRangeStart = ref<Date | null>(null);
+const customRange = computed(() => {
+  if (!dateRange.value.includes('..')) {
+    return null;
+  }
+  const [start, end] = dateRange.value.split('..').map(parseSpecificDate);
+  if (!start || !end) {
+    return null;
+  }
+  const days = Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
+  const prevStart = new Date(start);
+  const prevEnd = new Date(start);
+  prevStart.setDate(start.getDate() - days);
+  prevEnd.setDate(start.getDate() - 1);
+  return { start, end, days, prevStart, prevEnd };
+});
+const customDateValue = computed<Array<Date | null> | null>({
+  get: () => {
+    if (pendingRangeStart.value) {
+      return [pendingRangeStart.value, null];
+    }
+    const range = customRange.value;
+    return range ? [range.start, range.end] : null;
+  },
+  set: (dates) => {
+    const [start, end] = dates || [];
+    pendingRangeStart.value = start && !end ? start : null;
+    if (start && end) {
+      const from = formatDateRangeValue(start);
+      const to = formatDateRangeValue(end);
+      dateRange.value = from === to ? from : `${from}..${to}`;
+    } else if (!start && customRange.value) {
+      dateRange.value = 'today';
+    }
+  },
+});
+const metricKeys = ['pv', 'uv', 'session'] as const;
+const metricLabels = computed(() => getMetricCompareLabels(dateRange.value));
+const completedRange = computed(() => {
+  const range = customRange.value;
+  return range && formatDateRangeValue(range.end) < formatDateRangeValue(maxSelectableDate);
+});
+const metricsSubtitle = computed(() => {
+  const range = customRange.value;
+  if (range) {
+    return t('overview.rangeComparison', {
+      days: range.days,
+      start: formatDateRangeValue(range.prevStart),
+      end: formatDateRangeValue(range.prevEnd),
+    });
+  }
+  const labels = metricLabels.value;
+  return [getRangeLabel(dateRange.value), labels.prev, labels.forecast, labels.sameTime].join(' / ');
+});
+
 const trafficText = computed(() => formatTraffic(overall.value?.traffic ?? 0));
 
 const liveVisitorText = computed(() => {
@@ -1070,7 +1112,6 @@ const liveVisitorText = computed(() => {
   return Number.isFinite(value) ? n(Number(value)) : t('common.none');
 });
 
-const metricLabels = computed(() => getMetricCompareLabels(dateRange.value));
 const forecastRateWeight = computed(() => getForecastRateWeight(dateRange.value));
 const FORECAST_EXAMPLE_PROGRESS = 0.4;
 const FORECAST_EXAMPLE_CURRENT = 4000;
@@ -1795,9 +1836,12 @@ watch(currentWebsiteId, (value) => {
   restartAutoRefresh();
 });
 
-watch(dateRange, (range) => {
+watch(dateRange, () => {
+  pendingRangeStart.value = null;
   if (dailyViewDisabled.value) {
     chartView.value = 'hourly';
+  } else if (customRange.value) {
+    chartView.value = 'daily';
   }
   closeDetail();
   refreshOverview();
@@ -1899,35 +1943,50 @@ async function refreshOverview(silent = false) {
   const requestId = ++overviewRequestId;
   if (!silent) {
     overviewLoading.value = true;
+    overviewError.value = false;
+    overall.value = null;
+    urlStats.value = null;
+    refererStats.value = null;
+    browserStats.value = null;
+    osStats.value = null;
+    deviceStats.value = null;
   }
   try {
     const range = dateRange.value;
-    const [overallData, urlData, refererData, browserData, osData, deviceData] = await Promise.all([
-      fetchOverallStats(currentWebsiteId.value, range),
-      fetchUrlStats(currentWebsiteId.value, range, 10),
-      fetchRefererStats(currentWebsiteId.value, range, 10),
-      fetchBrowserStats(currentWebsiteId.value, range, 10),
-      fetchOSStats(currentWebsiteId.value, range, 10),
-      fetchDeviceStats(currentWebsiteId.value, range, 10),
+    // 大范围的排行查询可能较慢，先显示已返回的核心指标。
+    const websiteId = currentWebsiteId.value;
+    const [, urlData, refererData, browserData, osData, deviceData] = await Promise.all([
+      fetchOverallStats(websiteId, range).then((data) => {
+        if (requestId !== overviewRequestId) {
+          return;
+        }
+        overall.value = data;
+        latestOverall = data;
+        latestOverallKey = buildOverallKey(websiteId, range);
+        setLiveVisitorCount?.(data?.activeVisitorCount ?? null);
+      }),
+      fetchUrlStats(websiteId, range, 10),
+      fetchRefererStats(websiteId, range, 10),
+      fetchBrowserStats(websiteId, range, 10),
+      fetchOSStats(websiteId, range, 10),
+      fetchDeviceStats(websiteId, range, 10),
     ]);
 
     if (requestId !== overviewRequestId) {
       return;
     }
 
-    overall.value = overallData;
+    overviewError.value = false;
     urlStats.value = urlData;
     refererStats.value = refererData;
     browserStats.value = browserData;
     osStats.value = osData;
     deviceStats.value = deviceData;
-
-    latestOverall = overallData;
-    latestOverallKey = buildOverallKey(currentWebsiteId.value, range);
-
-    setLiveVisitorCount?.(overallData?.activeVisitorCount ?? null);
   } catch (error) {
-    console.error('加载概况数据失败:', error);
+    if (requestId === overviewRequestId) {
+      overviewError.value = true;
+      console.error('加载概况数据失败:', error);
+    }
   } finally {
     if (requestId === overviewRequestId && !silent) {
       overviewLoading.value = false;
@@ -2055,7 +2114,7 @@ async function loadTimeSeries() {
     timeSeriesData.value = data;
     renderVisitsChart(data);
   } catch (error: any) {
-    if (error?.name === 'AbortError') {
+    if (requestId !== chartRequestId || error?.name === 'AbortError') {
       return;
     }
     timeSeriesData.value = null;
@@ -2374,11 +2433,11 @@ function renderVisitsChart(stats: TimeSeriesStats) {
             display: false,
           },
           ticks: {
+            ...(customRange.value ? { maxTicksLimit: 12 } : {}),
             callback: function (val: any, index: number) {
               const currentLabel = (this as any).getLabelForValue(val);
               const labels = (this as any).chart.data.labels as string[];
-              const firstIndex = labels.indexOf(currentLabel);
-              return firstIndex === index ? currentLabel : '';
+              return labels[index - 1] === currentLabel ? '' : currentLabel;
             },
           },
         },
@@ -3462,6 +3521,9 @@ function getCompareLabels(range: string) {
 }
 
 function getRangeLabel(range: string) {
+  if (range.includes('..')) {
+    return range.replace('..', ' – ');
+  }
   if (isSpecificDateValue(range)) {
     return range;
   }
@@ -3541,7 +3603,7 @@ function getForecastRateWeight(range: string) {
   if (isSpecificDateValue(range) || range === 'today' || range === 'yesterday') {
     return 0.7;
   }
-  if (range === 'last7days' || range === 'week') {
+  if (range === 'last7days' || range === 'week' || (customRange.value && customRange.value.days <= 7)) {
     return 0.5;
   }
   return 0.3;
